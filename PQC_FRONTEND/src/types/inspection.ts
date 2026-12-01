@@ -184,9 +184,11 @@ export interface PartImageFile {
   height?: number;
 }
 
+export type MeasurementUnit = 'mm' | 'in' | 'px';
+
 export interface OperatorPreferences {
   operatorName: string;
   stationLabel: string;
-  units: 'mm';
+  units: MeasurementUnit;
   reducedMotionOverride: boolean;
 }

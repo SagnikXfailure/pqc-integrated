@@ -13,8 +13,11 @@ import type {
 } from '../../types/inspection';
 import { resolveFileUrl } from '../../api/pqcApi';
 import {
-  formatMm,
-  formatPx,
+  extractValidMmPerPx,
+  formatPhysicalValue,
+  formatPixelValue,
+  resolvePhysicalDisplayUnit,
+  resolvePixelDisplayUnit,
   summarizeFeatureStatuses,
 } from '../../utils/inspectionValidation';
 import { FeatureStatusIndicator } from '../ui/StatusBadge';
@@ -41,10 +44,13 @@ interface InspectionResultsViewProps {
 export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
   data,
 }) => {
-  const { t } = useAppTranslation();
+  const { t, preferences } = useAppTranslation();
   const [selectedFeatureId, setSelectedFeatureId] = useState<string | null>(
     null,
   );
+  const mmPerPx = useMemo(() => extractValidMmPerPx(data.report), [data.report]);
+  const physicalUnit = resolvePhysicalDisplayUnit(preferences.units, mmPerPx);
+  const pixelUnit = resolvePixelDisplayUnit(preferences.units, mmPerPx);
 
   const imageFiles = useMemo(() => {
     const order: Record<string, number> = {
@@ -350,10 +356,10 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                       <th className="py-2 pr-3">Feature</th>
                       <th className="py-2 pr-3">Kind</th>
                       <th className="py-2 pr-3">Status</th>
-                      <th className="py-2 pr-3">Nominal (mm)</th>
-                      <th className="py-2 pr-3">Measured (mm)</th>
-                      <th className="py-2 pr-3">Diam Dev (mm)</th>
-                      <th className="py-2 pr-3">Pos Dev (mm)</th>
+                      <th className="py-2 pr-3">Nominal ({physicalUnit})</th>
+                      <th className="py-2 pr-3">Measured ({physicalUnit})</th>
+                      <th className="py-2 pr-3">Diam Dev ({physicalUnit})</th>
+                      <th className="py-2 pr-3">Pos Dev ({physicalUnit})</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#DCE3E8]">
@@ -379,16 +385,16 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                             <FeatureStatusIndicator status={m.status} />
                           </td>
                           <td className="py-2.5 pr-3 font-mono tabular-nums text-[#17232D]">
-                            {formatMm(m.nominal?.d)}
+                            {formatPhysicalValue(m.nominal?.d, preferences.units, mmPerPx)}
                           </td>
                           <td className="py-2.5 pr-3 font-mono tabular-nums text-[#17232D]">
-                            {formatMm(m.measured?.size)}
+                            {formatPhysicalValue(m.measured?.size, preferences.units, mmPerPx)}
                           </td>
                           <td className="py-2.5 pr-3 font-mono tabular-nums text-[#17232D]">
-                            {formatMm(m.diameter_dev_mm, true)}
+                            {formatPhysicalValue(m.diameter_dev_mm, preferences.units, mmPerPx, true)}
                           </td>
                           <td className="py-2.5 pr-3 font-mono tabular-nums text-[#17232D]">
-                            {formatMm(m.position_dev_mm, false)}
+                            {formatPhysicalValue(m.position_dev_mm, preferences.units, mmPerPx, false)}
                           </td>
                         </tr>
                       );
@@ -396,6 +402,12 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                   </tbody>
                 </table>
               </div>
+
+              {preferences.units === 'px' && mmPerPx === null && (
+                <p className="mt-3 text-[11px] text-[#647586]">
+                  Pixel scale calibration is not present in this report; physical measurements remain in mm.
+                </p>
+              )}
 
               {selectedFeatureId && (() => {
                 const feat = data.measurements.find(
@@ -417,7 +429,7 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
             <div className="space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#DCE3E8]">
                 <h3 className="font-display text-sm font-semibold text-[#17232D]">
-                  Drawing-Free Inspection Output (Pixel / Calibrated Units)
+                  Drawing-Free Inspection Output ({pixelUnit})
                 </h3>
                 <span className="rounded bg-[#E9EFF2] px-2 py-0.5 text-[11px] font-mono text-[#455563]">
                   profile: {data.profile ?? 'inspect'}
@@ -428,6 +440,9 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                 No STEP/DXF drawing was supplied for this run. Measurements below
                 reflect the raw engine output with explicit units (no tolerance
                 verdict is guessed).
+                {mmPerPx === null && preferences.units !== 'px'
+                  ? ' No calibration data is present, so uncalibrated measurements remain in pixels (px).'
+                  : ''}
               </p>
 
               {inspectMetrics ? (
@@ -448,10 +463,12 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                       <p className="font-semibold text-[#17232D]">Central Bore</p>
                       <p className="mt-1 font-mono text-[#455563]">
                         Diameter:{' '}
-                        {formatPx(
+                        {formatPixelValue(
                           typeof inspectMetrics.bore.d === 'number'
                             ? inspectMetrics.bore.d
                             : null,
+                          preferences.units,
+                          mmPerPx,
                         )}
                       </p>
                     </div>
@@ -461,10 +478,12 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                       <p className="font-semibold text-[#17232D]">Outer Rim</p>
                       <p className="mt-1 font-mono text-[#455563]">
                         Diameter:{' '}
-                        {formatPx(
+                        {formatPixelValue(
                           typeof inspectMetrics.rim.d === 'number'
                             ? inspectMetrics.rim.d
                             : null,
+                          preferences.units,
+                          mmPerPx,
                         )}
                       </p>
                     </div>
@@ -475,7 +494,7 @@ export const InspectionResultsView: React.FC<InspectionResultsViewProps> = ({
                         Detected Holes ({inspectMetrics.holes.length})
                       </p>
                       <p className="mt-1 text-[#455563]">
-                        Measured in pixels (`px`); see CSV/JSON downloads for full
+                        Measured in {pixelUnit}; see CSV/JSON downloads for full
                         per-hole table.
                       </p>
                     </div>

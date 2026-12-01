@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import type { LanguageCode, OperatorPreferences } from '../types/inspection';
+import type {
+  LanguageCode,
+  MeasurementUnit,
+  OperatorPreferences,
+} from '../types/inspection';
 import { TRANSLATIONS, type TranslationDictionary } from './translations';
 
 interface AppContextValue {
@@ -43,7 +47,13 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({
       const raw = window.localStorage.getItem(PREF_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<OperatorPreferences>;
-        return { ...DEFAULT_PREFERENCES, ...parsed, units: 'mm' };
+        const validUnits: MeasurementUnit =
+          parsed.units === 'mm' ||
+          parsed.units === 'in' ||
+          parsed.units === 'px'
+            ? parsed.units
+            : 'mm';
+        return { ...DEFAULT_PREFERENCES, ...parsed, units: validUnits };
       }
     } catch {
       // Ignore parse/storage errors

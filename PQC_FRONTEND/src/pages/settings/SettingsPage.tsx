@@ -12,7 +12,8 @@ import {
   checkHealthReady,
   clearHistory,
 } from '../../api/pqcApi';
-import type { LanguageCode } from '../../types/inspection';
+import type { LanguageCode, MeasurementUnit } from '../../types/inspection';
+import { ConfirmDialog } from '../../components/ui/ConfirmDialog';
 
 export const SettingsPage: React.FC = () => {
   const { t, language, setLanguage, preferences, updatePreferences } =
@@ -20,6 +21,7 @@ export const SettingsPage: React.FC = () => {
 
   const [operatorName, setOperatorName] = useState(preferences.operatorName);
   const [stationLabel, setStationLabel] = useState(preferences.stationLabel);
+  const [units, setUnits] = useState<MeasurementUnit>(preferences.units);
   const [reducedMotionOverride, setReducedMotionOverride] = useState(
     preferences.reducedMotionOverride,
   );
@@ -31,7 +33,10 @@ export const SettingsPage: React.FC = () => {
     database?: string;
     error?: string;
   }>({ loading: true, ready: false });
+  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const [clearSuccess, setClearSuccess] = useState<string | null>(null);
+  const [clearError, setClearError] = useState<string | null>(null);
 
   const loadHealth = async () => {
     setHealthStatus({ loading: true, ready: false });
@@ -60,22 +65,29 @@ export const SettingsPage: React.FC = () => {
     updatePreferences({
       operatorName: operatorName.trim() || 'QC Operator',
       stationLabel: stationLabel.trim() || 'Bench Station A',
-      units: 'mm',
+      units,
       reducedMotionOverride,
     });
     setSavedNotice(t.settings.savedMessage);
     window.setTimeout(() => setSavedNotice(null), 2500);
   };
 
-  const handleClearHistory = async () => {
+  const handleConfirmClearHistory = async () => {
     setClearing(true);
+    setClearError(null);
+    setClearSuccess(null);
     try {
       const res = await clearHistory();
-      setSavedNotice(`Cleared ${res.deleted_count} inspection record(s).`);
-      window.setTimeout(() => setSavedNotice(null), 3000);
+      setShowClearConfirm(false);
+      setClearSuccess(
+        res.deleted_count === 0
+          ? 'No inspection records were present to clear.'
+          : `Cleared ${res.deleted_count} inspection record${res.deleted_count === 1 ? '' : 's'} from backend storage.`,
+      );
     } catch (err: unknown) {
-      setSavedNotice(
-        err instanceof Error ? err.message : 'Failed to clear history.',
+      setShowClearConfirm(false);
+      setClearError(
+        err instanceof Error ? err.message : 'Failed to clear inspection history.',
       );
     } finally {
       setClearing(false);
@@ -208,13 +220,28 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-4 border-t border-[#DCE3E8] pt-4">
-          <span className="text-xs font-medium text-[#17232D]">
-            {t.settings.unitsLabel}
-          </span>
-          <span className="font-mono text-xs text-[#647586]">
-            Millimeters (mm)
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-4 border-t border-[#DCE3E8] pt-4">
+          <div>
+            <label
+              htmlFor="units-select"
+              className="block text-xs font-medium text-[#17232D]"
+            >
+              {t.settings.unitsLabel}
+            </label>
+            <p className="mt-0.5 text-[11px] text-[#647586]">
+              Applies to UI display only when valid calibration exists; stored results and exports keep source units.
+            </p>
+          </div>
+          <select
+            id="units-select"
+            value={units}
+            onChange={(e) => setUnits(e.target.value as MeasurementUnit)}
+            className="rounded-md border border-[#DCE3E8] bg-[#F2F5F7] px-3 py-1.5 text-xs font-medium text-[#17232D] focus:border-[#087E8B] focus:bg-[#FFFFFF] focus:outline-none"
+          >
+            <option value="mm">Millimetres (mm)</option>
+            <option value="in">Inches (in)</option>
+            <option value="px">Pixels (px)</option>
+          </select>
         </div>
 
         <label className="flex items-center gap-3 pt-1 cursor-pointer">
@@ -261,13 +288,48 @@ export const SettingsPage: React.FC = () => {
         <button
           type="button"
           disabled={clearing}
-          onClick={handleClearHistory}
+          onClick={() => {
+            setClearError(null);
+            setClearSuccess(null);
+            setShowClearConfirm(true);
+          }}
           className="mt-4 inline-flex items-center gap-1.5 rounded-md border border-[#DCE3E8] bg-[#F2F5F7] px-3.5 py-2 text-xs font-medium text-[#DC5454] hover:border-[#DC5454] disabled:opacity-50"
         >
           <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{clearing ? 'Clearing...' : 'Clear All Backend History'}</span>
         </button>
+
+        {clearSuccess && (
+          <div
+            role="status"
+            className="mt-3 flex items-center gap-2 rounded-md border border-[#16A36A]/35 bg-[#16A36A]/8 px-3 py-2 text-xs font-medium text-[#16A36A]"
+          >
+            <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{clearSuccess}</span>
+          </div>
+        )}
+
+        {clearError && (
+          <div
+            role="alert"
+            className="mt-3 flex items-center gap-2 rounded-md border border-[#DC5454]/35 bg-[#DC5454]/8 px-3 py-2 text-xs font-medium text-[#DC5454]"
+          >
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{clearError}</span>
+          </div>
+        )}
       </section>
+
+      <ConfirmDialog
+        open={showClearConfirm}
+        title="Clear all inspection history?"
+        description="This permanently deletes every persisted inspection record, measurement, report, and stored image artifact from the backend database and storage. This action cannot be undone."
+        confirmLabel="Clear All History"
+        cancelLabel="Cancel"
+        busy={clearing}
+        onConfirm={handleConfirmClearHistory}
+        onCancel={() => setShowClearConfirm(false)}
+      />
     </div>
   );
 };

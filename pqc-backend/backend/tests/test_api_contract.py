@@ -186,6 +186,11 @@ class TestVersionedApiContract(unittest.TestCase):
         self.assertEqual(set(paths["/health/live"]), {"get"})
         self.assertEqual(set(paths["/health/ready"]), {"get"})
 
+    def test_history_list_documents_search_and_date_filters(self):
+        get_op = app.openapi()["paths"]["/api/v1/inspections"]["get"]
+        param_names = {p["name"] for p in get_op["parameters"]}
+        self.assertTrue({"limit", "offset", "status", "profile", "result_status", "q", "date_from", "date_to"}.issubset(param_names))
+
 
 if __name__ == "__main__":
     unittest.main()

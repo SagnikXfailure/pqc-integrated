@@ -87,6 +87,9 @@ export async function listInspections(params?: {
   status?: 'PROCESSING' | 'COMPLETED' | 'FAILED';
   profile?: 'auto' | 'inspect' | 'drawing';
   result_status?: string;
+  q?: string;
+  date_from?: string;
+  date_to?: string;
 }): Promise<InspectionHistoryResponse> {
   const search = new URLSearchParams();
   if (params?.limit !== undefined) search.set('limit', String(params.limit));
@@ -94,6 +97,9 @@ export async function listInspections(params?: {
   if (params?.status) search.set('status', params.status);
   if (params?.profile) search.set('profile', params.profile);
   if (params?.result_status) search.set('result_status', params.result_status);
+  if (params?.q && params.q.trim()) search.set('q', params.q.trim());
+  if (params?.date_from) search.set('date_from', params.date_from);
+  if (params?.date_to) search.set('date_to', params.date_to);
   const qs = search.toString();
   return requestJson<InspectionHistoryResponse>(
     `/api/v1/inspections${qs ? `?${qs}` : ''}`,

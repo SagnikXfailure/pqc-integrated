@@ -1,7 +1,10 @@
 import type {
   FeatureMeasurement,
   InspectionHistoryItem,
+  MeasurementUnit,
 } from '../types/inspection';
+
+export const MM_PER_INCH = 25.4;
 
 export const MAX_STEP_FILE_BYTES = 100 * 1024 * 1024; // 100 MiB (matches backend PQC_MAX_DRAWING_UPLOAD_BYTES)
 export const MAX_IMAGE_FILE_BYTES = 25 * 1024 * 1024; // 25 MiB (matches backend PQC_MAX_IMAGE_UPLOAD_BYTES)
@@ -108,6 +111,102 @@ export function formatPx(value?: number | null): string {
     return '—';
   }
   return `${value.toFixed(2)} px`;
+}
+
+function isPositiveFinite(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0;
+}
+
+export function extractValidMmPerPx(
+  report: Record<string, unknown> | null | undefined,
+): number | null {
+  if (!report || typeof report !== 'object') {
+    return null;
+  }
+  if (isPositiveFinite(report.mm_per_px)) {
+    return report.mm_per_px;
+  }
+  const calibration = report.calibration as Record<string, unknown> | undefined;
+  if (calibration && isPositiveFinite(calibration.mm_per_px)) {
+    return calibration.mm_per_px;
+  }
+  const drawing = report.drawing as Record<string, unknown> | undefined;
+  const registration = drawing?.registration as
+    | Record<string, unknown>
+    | undefined;
+  if (registration && isPositiveFinite(registration.mm_per_px)) {
+    return registration.mm_per_px;
+  }
+  return null;
+}
+
+export function resolvePhysicalDisplayUnit(
+  targetUnit: MeasurementUnit,
+  mmPerPx: number | null,
+): MeasurementUnit {
+  if (targetUnit === 'px') {
+    return isPositiveFinite(mmPerPx) ? 'px' : 'mm';
+  }
+  return targetUnit;
+}
+
+export function convertPhysicalFromMm(
+  valueMm: number,
+  targetUnit: MeasurementUnit,
+  mmPerPx: number | null,
+): { value: number; unit: MeasurementUnit } {
+  const unit = resolvePhysicalDisplayUnit(targetUnit, mmPerPx);
+  if (unit === 'in') {
+    return { value: valueMm / MM_PER_INCH, unit };
+  }
+  if (unit === 'px' && isPositiveFinite(mmPerPx)) {
+    return { value: valueMm / mmPerPx, unit };
+  }
+  return { value: valueMm, unit: 'mm' };
+}
+
+export function formatPhysicalValue(
+  valueMm: number | null | undefined,
+  targetUnit: MeasurementUnit,
+  mmPerPx: number | null,
+  signed = false,
+): string {
+  if (valueMm === undefined || valueMm === null || !Number.isFinite(valueMm)) {
+    return '—';
+  }
+  const { value, unit } = convertPhysicalFromMm(valueMm, targetUnit, mmPerPx);
+  const decimals = unit === 'in' ? 4 : unit === 'px' ? 2 : 3;
+  const fixed = value.toFixed(decimals);
+  const prefix = signed && value > 0 ? '+' : '';
+  return `${prefix}${fixed} ${unit}`;
+}
+
+export function resolvePixelDisplayUnit(
+  targetUnit: MeasurementUnit,
+  mmPerPx: number | null,
+): MeasurementUnit {
+  if (targetUnit === 'px') {
+    return 'px';
+  }
+  return isPositiveFinite(mmPerPx) ? targetUnit : 'px';
+}
+
+export function formatPixelValue(
+  valuePx: number | null | undefined,
+  targetUnit: MeasurementUnit,
+  mmPerPx: number | null,
+): string {
+  if (valuePx === undefined || valuePx === null || !Number.isFinite(valuePx)) {
+    return '—';
+  }
+  const unit = resolvePixelDisplayUnit(targetUnit, mmPerPx);
+  if (unit === 'mm' && isPositiveFinite(mmPerPx)) {
+    return `${(valuePx * mmPerPx).toFixed(3)} mm`;
+  }
+  if (unit === 'in' && isPositiveFinite(mmPerPx)) {
+    return `${((valuePx * mmPerPx) / MM_PER_INCH).toFixed(4)} in`;
+  }
+  return `${valuePx.toFixed(2)} px`;
 }
 
 export function summarizeFeatureStatuses(

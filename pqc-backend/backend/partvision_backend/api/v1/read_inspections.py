@@ -2,14 +2,14 @@
 import json
 import logging
 import stat
-from datetime import timezone
+from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import FileResponse
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, exists, func, or_, select
 from sqlalchemy.orm import Session
 
 from ...db.models import File, Inspection, InspectionFeatureResult
@@ -72,6 +72,10 @@ def _safe_file_path(storage: FileStorage, item: File) -> Path:
     return path
 
 
+def _escape_like(value: str) -> str:
+    return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get(
     "/inspections",
     response_model=InspectionHistoryResponse,
@@ -84,15 +88,43 @@ def list_inspections(
     status: Literal["PROCESSING", "COMPLETED", "FAILED"] | None = None,
     profile: Literal["auto", "inspect", "drawing"] | None = None,
     result_status: str | None = Query(default=None, max_length=32),
+    q: str | None = Query(default=None, max_length=128),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
     db: Session = Depends(get_db_session),
 ) -> InspectionHistoryResponse:
+    if date_from is not None and date_to is not None and date_from > date_to:
+        raise APIError(422, "INVALID_DATE_RANGE", "date_from must not be after date_to.")
     conditions = []
     if status is not None:
         conditions.append(Inspection.status == status)
     if profile is not None:
         conditions.append(Inspection.profile == profile)
     if result_status is not None:
-        conditions.append(Inspection.result_status == result_status)
+        if result_status == "NONE":
+            conditions.append(Inspection.result_status.is_(None))
+        else:
+            conditions.append(Inspection.result_status == result_status)
+    if q is not None and q.strip():
+        pattern = f"%{_escape_like(q.strip())}%"
+        conditions.append(
+            or_(
+                cast(Inspection.id, String).ilike(pattern, escape="\\"),
+                exists(
+                    select(File.id).where(
+                        File.inspection_id == Inspection.id,
+                        File.kind.in_(["SOURCE_DRAWING", "SOURCE_IMAGE"]),
+                        File.original_filename.ilike(pattern, escape="\\"),
+                    )
+                ),
+            )
+        )
+    if date_from is not None:
+        start_dt = datetime.combine(date_from, time.min, tzinfo=timezone.utc)
+        conditions.append(Inspection.created_at >= start_dt)
+    if date_to is not None:
+        end_dt_exclusive = datetime.combine(date_to + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        conditions.append(Inspection.created_at < end_dt_exclusive)
     total = db.scalar(select(func.count()).select_from(Inspection).where(*conditions)) or 0
     rows = db.scalars(
         select(Inspection)

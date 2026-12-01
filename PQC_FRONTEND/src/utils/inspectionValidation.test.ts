@@ -8,7 +8,10 @@ import {
   computeDefaultDetectionTolerances,
   filterHistoryRecords,
   buildMeasurementsCsvReport,
-} from './inspectionValidation';
+  extractValidMmPerPx,
+  formatPhysicalValue,
+  formatPixelValue,
+} from './inspectionValidation.ts';
 import type { FeatureMeasurement, InspectionHistoryItem } from '../types/inspection';
 
 test('validateStepFile accepts .step and .stp only and rejects .dxf', () => {
@@ -119,4 +122,36 @@ test('filterHistoryRecords filters by query and result_status', () => {
   assert.equal(filterHistoryRecords(records, { searchQuery: 'missing' }).length, 0);
   const csv = buildMeasurementsCsvReport(records[0].inspection_id, [], null);
   assert.ok(csv.includes('Inspection ID'));
+});
+
+test('extractValidMmPerPx only accepts positive finite calibration values', () => {
+  assert.equal(extractValidMmPerPx(null), null);
+  assert.equal(extractValidMmPerPx({ mm_per_px: 0 }), null);
+  assert.equal(extractValidMmPerPx({ mm_per_px: -0.5 }), null);
+  assert.equal(extractValidMmPerPx({ mm_per_px: Number.NaN }), null);
+  assert.equal(extractValidMmPerPx({ mm_per_px: 0.25 }), 0.25);
+  assert.equal(
+    extractValidMmPerPx({ calibration: { mm_per_px: 0.125 } }),
+    0.125,
+  );
+  assert.equal(
+    extractValidMmPerPx({ drawing: { registration: { mm_per_px: 0.5 } } }),
+    0.5,
+  );
+});
+
+test('formatPixelValue never labels uncalibrated pixels as mm or in', () => {
+  assert.equal(formatPixelValue(100, 'mm', null), '100.00 px');
+  assert.equal(formatPixelValue(100, 'in', null), '100.00 px');
+  assert.equal(formatPixelValue(100, 'px', null), '100.00 px');
+  assert.equal(formatPixelValue(100, 'mm', 0.2), '20.000 mm');
+  assert.equal(formatPixelValue(127, 'in', 0.2), '1.0000 in');
+});
+
+test('formatPhysicalValue converts mm safely and avoids uncalibrated px conversion', () => {
+  assert.equal(formatPhysicalValue(25.4, 'mm', null), '25.400 mm');
+  assert.equal(formatPhysicalValue(25.4, 'in', null), '1.0000 in');
+  assert.equal(formatPhysicalValue(25.4, 'px', null), '25.400 mm');
+  assert.equal(formatPhysicalValue(20, 'px', 0.2), '100.00 px');
+  assert.equal(formatPhysicalValue(0.254, 'in', null, true), '+0.0100 in');
 });
