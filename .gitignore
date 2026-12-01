@@ -1,0 +1,18 @@
+﻿# Environment & secrets
+.env
+pqc-backend/.env
+PQC_FRONTEND/.env
+
+# Python / Backend
+.venv/
+__pycache__/
+*.pyc
+pqc-backend-data/
+
+# Node / Frontend
+node_modules/
+dist/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
